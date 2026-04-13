@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Diabetes Assistant</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { font-family: Arial; background:#111; color:white; padding:20px; }
+input, button { padding:10px; margin:5px; }
+.entry { padding:10px; margin:5px 0; border-radius:10px; }
+.high { background:#5c1c1c; }
+.mid { background:#5c4a1c; }
+.good { background:#1c5c2b; }
+</style>
+</head>
+<body>
+
+<h2>🩸 Контроль цукру</h2>
+
+<input id="sugar" placeholder="Цукор">
+<input id="insulin" placeholder="Інсулін (од)">
+<input id="food" placeholder="Їжа">
+<br>
+<label>Коефіцієнт (1 од ↓ на ммоль):</label>
+<input id="coef" placeholder="наприклад 2">
+<br>
+<button onclick="addEntry()">Додати</button>
+
+<h3>📊 Графік</h3>
+<canvas id="chart"></canvas>
+
+<h3>📋 Історія</h3>
+<div id="log"></div>
+
+<h3>💡 Підказка</h3>
+<div id="advice"></div>
+
+<script>
+let data = JSON.parse(localStorage.getItem("diabetes")) || [];
+let coef = localStorage.getItem("coef") || 2;
+
+document.getElementById("coef").value = coef;
+
+function addEntry() {
+  let sugar = parseFloat(document.getElementById("sugar").value);
+  let insulin = parseFloat(document.getElementById("insulin").value || 0);
+  let food = document.getElementById("food").value;
+  let time = new Date();
+
+  coef = parseFloat(document.getElementById("coef").value);
+  localStorage.setItem("coef", coef);
+
+  let entry = { sugar, insulin, food, time };
+  data.push(entry);
+  localStorage.setItem("diabetes", JSON.stringify(data));
+
+  render();
+}
+
+function getMinutesAgo(lastTime) {
+  return (new Date() - new Date(lastTime)) / 60000;
+}
+
+function getAdvice() {
+  if (data.length === 0) return "";
+
+  let last = data[data.length - 1];
+  let prev = data[data.length - 2];
+
+  let sugar = last.sugar;
+  let insulin = last.insulin;
+
+  let minutesAgo = data.length > 1 ? getMinutesAgo(prev.time) : 999;
+  let isNight = new Date().getHours() >= 23 || new Date().getHours() <= 6;
+
+  let text = "";
+
+  if (sugar >= 16) {
+    if (insulin > 0 && minutesAgo < 120) {
+      text += "⏳ Інсулін ще працює.\n";
+      text += "⚠️ Не роби додатковий укол зараз.\n";
+      text += "🔁 Перевір через 60 хв.\n";
+    } else {
+      let correction = ((sugar - 10) / coef).toFixed(1);
+      text += "📈 Високий цукор.\n";
+      text += "💡 Орієнтовна корекція: ~" + correction + " од (перевір сам).\n";
+    }
+  }
+
+  if (sugar < 10) {
+    text += "✅ Нормальний рівень.\n";
+  }
+
+  if (prev) {
+    if (sugar > prev.sugar) text += "📈 Цукор росте.\n";
+    if (sugar < prev.sugar) text += "📉 Цукор падає.\n";
+  }
+
+  if (isNight) {
+    text += "🌙 Ніч: обережно з інсуліном.\n";
+  }
+
+  return text;
+}
+
+function render() {
+  let log = document.getElementById("log");
+  log.innerHTML = "";
+
+  data.slice().reverse().forEach(e => {
+    let div = document.createElement("div");
+    div.className = "entry " + (e.sugar > 15 ? "high" : e.sugar > 10 ? "mid" : "good");
+    div.innerText = `${new Date(e.time).toLocaleTimeString()} | ${e.sugar} | ${e.insulin} од | ${e.food}`;
+    log.appendChild(div);
+  });
+
+  document.getElementById("advice").innerText = getAdvice();
+
+  drawChart();
+}
+
+let chart;
+
+function drawChart() {
+  let ctx = document.getElementById("chart");
+
+  let labels = data.map(e => new Date(e.time).toLocaleTimeString());
+  let sugars = data.map(e => e.sugar);
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Цукор',
+        data: sugars
+      }]
+    }
+  });
+}
+
+render();
+</script>
+
+</body>
+</html>
